@@ -46,7 +46,7 @@ export function TaskSheet({ task, team, contacts, onClose, onSaved, onDeleted }:
         action: "task_update",
         id: task.id,
         title,
-        status,
+        ...(status !== task.status ? { status } : {}),
         assignee_ids: assignees,
         due_date: due || null,
         description: desc,

@@ -5,6 +5,7 @@ import { getCached, subscribeCache } from "@/lib/cache";
 import { CACHE_KEYS } from "@/lib/data";
 import { onDeliveryTabRequest } from "@/lib/delivery";
 import { todayISO, type Contact, type Task } from "@/lib/ops";
+import { useTasksRealtime } from "@/lib/tasksSync";
 import { useMe } from "./AuthGate";
 import CatalogTab from "./catalog/CatalogTab";
 import DeliveryTab from "./delivery/DeliveryTab";
@@ -128,6 +129,7 @@ export default function App() {
   const [visited, setVisited] = useState<Record<TabId, boolean>>({ home: true, tarefas: false, crm: false, entrega: false, krivo: false, clientes: false, caixa: false, instagram: false, diagnostico: false, catalogo: false, equipe: false });
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const counts = useNavCounts();
+  useTasksRealtime();
 
   const select = (id: TabId) => {
     setTab(id);

@@ -4,7 +4,9 @@ import { opsCall } from "@/lib/api";
 import { getCached, subscribeCache } from "@/lib/cache";
 import { CACHE_KEYS, fetchContacts, fetchTasks, updateTasksCache } from "@/lib/data";
 import { nameOf, TASK_STATUS, taskAssigneeIds, type Contact, type Member, type Task, type TaskStatus } from "@/lib/ops";
+import { refreshTasks } from "@/lib/tasksSync";
 import { useMe } from "../AuthGate";
+import { IconRefresh } from "../Icons";
 import { ChipRow, EmptyState, useTeam } from "../opsui";
 import { ErrorBox } from "../ui";
 import { MentionField } from "./MentionField";
@@ -25,6 +27,7 @@ export default function TasksTab() {
   const [draftContact, setDraftContact] = useState<string | null>(null);
   const [emailNotice, setEmailNotice] = useState<{ text: string; warn?: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [open, setOpen] = useState<Task | null>(null);
   const [desktop, setDesktop] = useState(false);
 
@@ -73,6 +76,18 @@ export default function TasksTab() {
     };
   }, [load]);
 
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshTasks();
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const visible = useMemo(() => (mine ? tasks.filter((t) => taskAssigneeIds(t).includes(me.id)) : tasks), [tasks, mine, me.id]);
   const col = (s: TaskStatus) => visible.filter((t) => t.status === s);
 
@@ -105,7 +120,7 @@ export default function TasksTab() {
         assignee_ids: draftAssignees.length ? draftAssignees : [me.id],
         contact_id: draftContact ?? null,
       });
-      updateTasksCache((all) => [r.task, ...all]);
+      updateTasksCache((all) => [r.task, ...all.filter((t) => t.id !== r.task.id)]);
       setDraft("");
       setDraftAssignees([]);
       setDraftContact(null);
@@ -176,14 +191,26 @@ export default function TasksTab() {
             {visible.length} {visible.length === 1 ? "tarefa" : "tarefas"}
             {mine ? " atribuídas a você" : ""}
           </span>
-          <button
-            type="button"
-            aria-pressed={mine}
-            onClick={() => setMine((v) => !v)}
-            className={`btn min-h-9 rounded-full px-4 text-sm ${mine ? "btn-primary" : ""}`}
-          >
-            {mine ? "✓ Só minhas" : "Só minhas"}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={refresh}
+              disabled={refreshing}
+              aria-label="Atualizar kanban"
+              title="Atualizar kanban"
+              className="btn min-h-9 w-9 rounded-full p-0"
+            >
+              <IconRefresh className={refreshing ? "animate-spin" : undefined} />
+            </button>
+            <button
+              type="button"
+              aria-pressed={mine}
+              onClick={() => setMine((v) => !v)}
+              className={`btn min-h-9 rounded-full px-4 text-sm ${mine ? "btn-primary" : ""}`}
+            >
+              {mine ? "✓ Só minhas" : "Só minhas"}
+            </button>
+          </div>
         </div>
       </div>
 
