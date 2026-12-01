@@ -11,8 +11,9 @@ import { nameOf, todayISO } from "@/lib/ops";
 import { useMe } from "../AuthGate";
 import { EmptyState, FormError, useTeam } from "../opsui";
 import { ErrorBox, Modal } from "../ui";
+import ProgressView from "./ProgressView";
 
-type View = "painel" | "metas";
+type View = "painel" | "progresso" | "metas";
 
 // Medidor em semicírculo (0 a 100%; acima disso o desenho fica cheio e o número mostra o valor real).
 function Gauge({ pct }: { pct: number }) {
@@ -213,6 +214,7 @@ export default function MetasTab() {
   const [editing, setEditing] = useState<{ ind?: OkrIndicator } | null>(null);
   const [delInd, setDelInd] = useState<OkrIndicator | null>(null);
   const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0); // muda a cada gravação: recarrega o Progresso
 
   // Só a resposta do pedido mais recente vale (evita mostrar o mês errado ao navegar rápido).
   const reqId = useRef(0);
@@ -248,7 +250,7 @@ export default function MetasTab() {
   const removeInd = async () => {
     if (!delInd) return;
     setBusy(true);
-    try { await opsCall({ action: "okr_indicator_delete", id: delInd.id }); setDelInd(null); await load(month); } catch (e) { setError((e as Error).message); setDelInd(null); } finally { setBusy(false); }
+    try { await opsCall({ action: "okr_indicator_delete", id: delInd.id }); setDelInd(null); setVersion((n) => n + 1); await load(month); } catch (e) { setError((e as Error).message); setDelInd(null); } finally { setBusy(false); }
   };
 
   return (
@@ -256,7 +258,7 @@ export default function MetasTab() {
       {error && <ErrorBox message={error} onRetry={() => load(month)} />}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${view === "progresso" ? "invisible" : ""}`} aria-hidden={view === "progresso"}>
           <button type="button" className="btn px-3" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mês anterior">←</button>
           <h2 className="min-w-44 text-center text-base font-semibold text-ink">{monthLong(month)}</h2>
           <button type="button" className="btn px-3" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês">→</button>
@@ -264,7 +266,7 @@ export default function MetasTab() {
         </div>
         <div className="flex gap-2">
           <div role="tablist" aria-label="Visão" className="flex rounded-xl border border-line p-0.5">
-            {([["painel", "Painel"], ["metas", "Metas"]] as const).map(([id, label]) => (
+            {([["painel", "Painel"], ["progresso", "Progresso"], ["metas", "Metas"]] as const).map(([id, label]) => (
               <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)}
                 className={`min-h-9 rounded-lg px-4 text-sm ${view === id ? "bg-[var(--btn)] text-[var(--btn-ink)]" : "text-mute hover:bg-[var(--accent-soft)]"}`}>{label}</button>
             ))}
@@ -273,7 +275,9 @@ export default function MetasTab() {
         </div>
       </div>
 
-      {!ready && !error && <div className="skeleton h-64" aria-busy="true" aria-label="Carregando metas" />}
+      {view === "progresso" && <ProgressView refreshKey={version} />}
+
+      {view !== "progresso" && !ready && !error && <div className="skeleton h-64" aria-busy="true" aria-label="Carregando metas" />}
 
       {ready && view === "painel" && (
         <>
@@ -346,10 +350,10 @@ export default function MetasTab() {
 
       {checkin && inds.length > 0 && (
         <CheckinForm indicators={inds} initialId={checkin.id} onClose={() => setCheckin(null)}
-          onSaved={(m) => { setCheckin(null); if (m !== month) setMonth(m); else void load(month); }} />
+          onSaved={(m) => { setCheckin(null); setVersion((n) => n + 1); if (m !== month) setMonth(m); else void load(month); }} />
       )}
-      {records && <RecordsModal ind={records} checkins={checks} onClose={() => setRecords(null)} onChanged={() => load(month)} />}
-      {editing && <IndicatorForm initial={editing.ind} groups={groups} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(month); }} />}
+      {records && <RecordsModal ind={records} checkins={checks} onClose={() => setRecords(null)} onChanged={() => { setVersion((n) => n + 1); void load(month); }} />}
+      {editing && <IndicatorForm initial={editing.ind} groups={groups} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setVersion((n) => n + 1); void load(month); }} />}
       {delInd && (
         <Modal title="Apagar indicador" onClose={() => !busy && setDelInd(null)} z={60}>
           <p>Apagar <strong>{delInd.name}</strong> e todos os registros dele (em todos os meses)? Não dá para desfazer.</p>

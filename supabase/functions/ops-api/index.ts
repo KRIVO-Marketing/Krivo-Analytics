@@ -939,6 +939,25 @@ async function okrList(i: any) {
   if (ind.error || chk.error) throw dbErr("Erro ao ler as metas.");
   return { month: r.month, indicators: ind.data ?? [], checkins: chk.data ?? [] };
 }
+// Totais por indicador e mês de um ano inteiro (soma no banco), para a Avaliação de Progresso.
+async function okrHistory(i: any) {
+  const nowYear = Number(new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 4));
+  const year = i.year === undefined || i.year === null || i.year === "" ? nowYear : Number(i.year);
+  if (!Number.isInteger(year) || year < 2020 || year > nowYear + 1) throw bad("Ano inválido.");
+  const [ind, tot, yrs] = await Promise.all([
+    sb.from("okr_indicators").select("*").eq("active", true).order("group_name").order("position").order("created_at").limit(200),
+    sb.rpc("okr_totals", { p_from: `${year}-01-01`, p_to: `${year + 1}-01-01` }),
+    sb.from("okr_checkins").select("done_on").order("done_on", { ascending: true }).limit(1),
+  ]);
+  if (ind.error || tot.error || yrs.error) throw dbErr("Erro ao ler o histórico das metas.");
+  const first = Number((yrs.data?.[0]?.done_on ?? "").slice(0, 4)) || nowYear;
+  return {
+    year,
+    years: Array.from({ length: nowYear - Math.min(first, nowYear) + 1 }, (_, k) => Math.min(first, nowYear) + k).reverse(),
+    indicators: ind.data ?? [],
+    totals: ((tot.data ?? []) as any[]).map((r) => ({ indicator_id: r.indicator_id, ym: r.ym, total: Number(r.total) })),
+  };
+}
 async function okrIndicatorCreate(i: any, u: Member) {
   const frequency = oneOf(i.frequency, OKR_FREQ, "Frequência");
   const per = cleanPer(i.per_period);
@@ -1583,7 +1602,7 @@ const WRITE = [
 const READ = [
   "me", "team", "team_list", "tasks_list", "contacts_list", "contact_get", "bootstrap", "catalog_list", "products_list", "finance_list", "finance_attach_url",
   "contract_fields", "contract_history", "contract_url", "deliveries_list", "delivery_get", "delivery_templates_list",
-  "docs_list", "doc_url", "messages_list", "okr_list",
+  "docs_list", "doc_url", "messages_list", "okr_list", "okr_history",
 ];
 
 Deno.serve(async (req) => {
@@ -1630,6 +1649,7 @@ Deno.serve(async (req) => {
       case "catalog_update": needAdmin(user); return json(await catalogUpdate(input, user));
       case "catalog_delete": needAdmin(user); return json(await catalogDelete(input));
       case "okr_list": return json(await okrList(input));
+      case "okr_history": return json(await okrHistory(input));
       case "okr_indicator_create": needAdmin(user); return json(await okrIndicatorCreate(input, user), 201);
       case "okr_indicator_update": needAdmin(user); return json(await okrIndicatorUpdate(input));
       case "okr_indicator_delete": needAdmin(user); return json(await okrIndicatorDelete(input));

@@ -136,7 +136,7 @@ async function buildContext(user: Member): Promise<{ ctx: string; map: PlatformR
     sb.from("insta_analyses").select("status,total_score,created_at,profile_id").order("created_at", { ascending: false }).limit(8),
     sb.from("insta_profiles").select("id,username"),
     sb.from("okr_indicators").select("id,name,group_name,frequency,monthly_target").eq("active", true).order("group_name").order("position").limit(100),
-    sb.from("okr_checkins").select("indicator_id,quantity").gte("done_on", `${today.slice(0, 7)}-01`).lt("done_on", nextMonthStart(today)).limit(5000),
+    sb.rpc("okr_totals", { p_from: `${today.slice(0, 7)}-01`, p_to: nextMonthStart(today) }),
     sb.from("ai_platform_map").select("kind,name,body,admin_only").eq("active", true).order("position"),
   ]);
   if (tasksR.error || contactsR.error) throw new AppError(500, "db", "Erro ao ler os dados da plataforma.");
@@ -233,11 +233,11 @@ async function buildContext(user: Member): Promise<{ ctx: string; map: PlatformR
 
   // Metas e indicadores (OKRs) do mês atual
   const okrInds = (okrIndR.data ?? []) as any[];
-  const okrChk = (okrChkR.data ?? []) as any[];
+  const okrTot = new Map(((okrChkR.data ?? []) as any[]).map((r) => [r.indicator_id as string, Number(r.total) || 0]));
   L.push(`\n## METAS E INDICADORES DO MÊS (aba Metas)`);
   if (okrInds.length) {
     const rows = okrInds.map((i) => {
-      const done = okrChk.filter((c) => c.indicator_id === i.id).reduce((a, c) => a + Number(c.quantity || 0), 0);
+      const done = okrTot.get(i.id) ?? 0;
       return { i, done, pct: Math.round((done / Math.max(1, i.monthly_target)) * 100) };
     });
     const avg = Math.round(rows.reduce((a, r) => a + Math.min(100, r.pct), 0) / rows.length);
