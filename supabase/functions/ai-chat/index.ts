@@ -115,6 +115,7 @@ const brl = (v: unknown) => (v == null || v === "" ? "—" : Number(v).toLocaleS
 const dm = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "sem data");
 
 type PlatformRow = { kind: string; name: string; body: string; admin_only: boolean };
+const nextMonthStart = (d: string) => { const y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7)); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`; };
 async function buildContext(user: Member): Promise<{ ctx: string; map: PlatformRow[] }> {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const isAdmin = user.role === "admin";
@@ -135,7 +136,7 @@ async function buildContext(user: Member): Promise<{ ctx: string; map: PlatformR
     sb.from("insta_analyses").select("status,total_score,created_at,profile_id").order("created_at", { ascending: false }).limit(8),
     sb.from("insta_profiles").select("id,username"),
     sb.from("okr_indicators").select("id,name,group_name,frequency,monthly_target").eq("active", true).order("group_name").order("position").limit(100),
-    sb.from("okr_checkins").select("indicator_id,quantity").gte("done_on", `${today.slice(0, 7)}-01`).limit(5000),
+    sb.from("okr_checkins").select("indicator_id,quantity").gte("done_on", `${today.slice(0, 7)}-01`).lt("done_on", nextMonthStart(today)).limit(5000),
     sb.from("ai_platform_map").select("kind,name,body,admin_only").eq("active", true).order("position"),
   ]);
   if (tasksR.error || contactsR.error) throw new AppError(500, "db", "Erro ao ler os dados da plataforma.");

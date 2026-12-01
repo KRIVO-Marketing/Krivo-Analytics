@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { opsCall } from "@/lib/api";
 import { currentMonth, monthLong, shiftMonth } from "@/lib/finance";
 import { ddmm } from "@/lib/format";
@@ -25,7 +25,7 @@ function Gauge({ pct }: { pct: number }) {
         <path d="M12 72 A58 58 0 0 1 128 72" fill="none" stroke={done ? "var(--pos)" : "var(--accent)"} strokeWidth="13" strokeLinecap="round"
           pathLength="100" strokeDasharray={`${fill} 100`} />
       )}
-      <text x="70" y="62" textAnchor="middle" className="fill-[var(--ink)]" style={{ fontSize: 24, fontWeight: 600 }}>{pct}%</text>
+      <text x="70" y="62" textAnchor="middle" style={{ fontSize: 24, fontWeight: 600, fill: "var(--ink)" }}>{pct}%</text>
     </svg>
   );
 }
@@ -214,22 +214,29 @@ export default function MetasTab() {
   const [delInd, setDelInd] = useState<OkrIndicator | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async (m: string) => {
+  // Só a resposta do pedido mais recente vale (evita mostrar o mês errado ao navegar rápido).
+  const reqId = useRef(0);
+  const load = useCallback(async (m: string, silent = false) => {
+    const id = ++reqId.current;
     try {
       const r = await opsCall<OkrMonth>({ action: "okr_list", month: m });
+      if (id !== reqId.current) return;
       setData(r);
       setError(null);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) {
+      if (id === reqId.current && !silent) setError((e as Error).message);
+    }
   }, []);
-  useEffect(() => { setData((d) => (d && d.month === month ? d : null)); void load(month); }, [month, load]);
-  // Atualiza sozinho para a equipe ver os registros uns dos outros.
+  useEffect(() => { void load(month); }, [month, load]);
+  // Atualiza sozinho para a equipe ver os registros uns dos outros (só com a aba do navegador à vista).
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === "visible") void load(month); }, 30_000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") void load(month, true); }, 30_000);
     return () => clearInterval(t);
   }, [month, load]);
+  const ready = data?.month === month;
 
-  const inds = data?.indicators ?? [];
-  const checks = data?.checkins ?? [];
+  const inds = ready ? data!.indicators : [];
+  const checks = ready ? data!.checkins : [];
   const groups = useMemo(() => [...new Set(inds.map((i) => i.group_name))], [inds]);
   const stats = useMemo(() => {
     const pcts = inds.map((i) => Math.min(100, pctOf(doneOf(checks, i.id), i.monthly_target)));
@@ -243,8 +250,6 @@ export default function MetasTab() {
     setBusy(true);
     try { await opsCall({ action: "okr_indicator_delete", id: delInd.id }); setDelInd(null); await load(month); } catch (e) { setError((e as Error).message); setDelInd(null); } finally { setBusy(false); }
   };
-
-  if (!data && !error) return <div className="skeleton h-64" aria-busy="true" aria-label="Carregando metas" />;
 
   return (
     <div className="space-y-6">
@@ -264,11 +269,13 @@ export default function MetasTab() {
                 className={`min-h-9 rounded-lg px-4 text-sm ${view === id ? "bg-[var(--btn)] text-[var(--btn-ink)]" : "text-mute hover:bg-[var(--accent-soft)]"}`}>{label}</button>
             ))}
           </div>
-          <button type="button" className="btn btn-primary" disabled={!inds.length} onClick={() => setCheckin({})}>+ Fazer check-in</button>
+          <button type="button" className="btn btn-primary" disabled={!ready || !inds.length} onClick={() => setCheckin({})}>+ Fazer check-in</button>
         </div>
       </div>
 
-      {view === "painel" && (
+      {!ready && !error && <div className="skeleton h-64" aria-busy="true" aria-label="Carregando metas" />}
+
+      {ready && view === "painel" && (
         <>
           <section aria-label="Resumo do mês" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Stat label="Evolução do mês" value={`${stats.avg}%`} sub={`Média de atingimento · ${stats.hit} de ${stats.total} metas atingidas`} />
@@ -310,7 +317,7 @@ export default function MetasTab() {
         </>
       )}
 
-      {view === "metas" && (
+      {ready && view === "metas" && (
         <section aria-label="Cadastro de metas" className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-mute">A meta do mês é calculada: diária × 20 dias úteis, semanal × 4 semanas, mensal × 1.</p>

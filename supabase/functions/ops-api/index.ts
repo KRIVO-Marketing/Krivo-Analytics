@@ -910,6 +910,20 @@ function cleanPer(v: unknown) {
   if (!Number.isInteger(n) || n < 1 || n > 1000) throw bad("A quantidade por período deve ser um número inteiro de 1 a 1000.");
   return n;
 }
+// Data de conquista: dia real do calendário (rejeita 31/02), de 2020 até 1 ano à frente.
+function cleanOkrDate(v: unknown) {
+  const d = cleanDate(v, "A data");
+  if (!d) throw bad("Informe a data da conquista.");
+  if (new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) !== d) throw bad("A data não existe no calendário.");
+  const max = new Date(Date.now() + 366 * 864e5).toISOString().slice(0, 10);
+  if (d < "2020-01-01" || d > max) throw bad("A data deve estar entre 2020 e o próximo ano.");
+  return d;
+}
+function okrGroup(v: unknown) {
+  const g = optStr(v, "O grupo", 60);
+  if (g !== null && g.length < 2) throw bad("O grupo deve ter entre 2 e 60 caracteres.");
+  return g ?? "Geral";
+}
 function okrMonthRange(v: unknown) {
   const m = typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
   const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7));
@@ -931,7 +945,7 @@ async function okrIndicatorCreate(i: any, u: Member) {
   const { data: last } = await sb.from("okr_indicators").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
   const { data, error } = await sb.from("okr_indicators").insert({
     name: str(i.name, "O nome", 2, 80),
-    group_name: optStr(i.group_name, "O grupo", 60) ?? "Geral",
+    group_name: okrGroup(i.group_name),
     frequency, per_period: per, monthly_target: okrTarget(frequency, per),
     position: (last?.position ?? 0) + 1, created_by: u.id,
   }).select().single();
@@ -945,7 +959,7 @@ async function okrIndicatorUpdate(i: any) {
   if (!cur) throw notFound("Indicador não encontrado.");
   const p: Record<string, unknown> = {};
   if (i.name !== undefined) p.name = str(i.name, "O nome", 2, 80);
-  if (i.group_name !== undefined) p.group_name = optStr(i.group_name, "O grupo", 60) ?? "Geral";
+  if (i.group_name !== undefined) p.group_name = okrGroup(i.group_name);
   const frequency = i.frequency !== undefined ? oneOf(i.frequency, OKR_FREQ, "Frequência") : cur.frequency;
   const per = i.per_period !== undefined ? cleanPer(i.per_period) : cur.per_period;
   if (i.frequency !== undefined || i.per_period !== undefined) Object.assign(p, { frequency, per_period: per, monthly_target: okrTarget(frequency, per) });
@@ -962,8 +976,7 @@ async function okrIndicatorDelete(i: any) {
 }
 async function okrCheckinCreate(i: any, u: Member) {
   const indicator_id = uuid(i.indicator_id, "ID do indicador");
-  const done_on = cleanDate(i.done_on, "A data");
-  if (!done_on) throw bad("Informe a data da conquista.");
+  const done_on = cleanOkrDate(i.done_on);
   const q = i.quantity === undefined || i.quantity === null || i.quantity === "" ? 1 : Number(i.quantity);
   if (!Number.isInteger(q) || q < 1 || q > 1000) throw bad("A quantidade deve ser um número inteiro de 1 a 1000.");
   const owner_id = i.owner_id ? uuid(i.owner_id, "Responsável") : u.id;
