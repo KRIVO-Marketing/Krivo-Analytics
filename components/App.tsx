@@ -16,6 +16,7 @@ import HomeTab from "./home/HomeTab";
 import ClientsTab from "./ClientsTab";
 import CrmTab from "./CrmTab";
 import KrivoTab from "./KrivoTab";
+import MetasTab from "./okr/MetasTab";
 import Logo from "./Logo";
 import TasksTab from "./TasksTab";
 import TeamTab from "./TeamTab";
@@ -32,6 +33,7 @@ const BASE_GROUPS = [
       { id: "tarefas", label: "Tarefas", sub: "Fluxo operacional e entregas da equipe" },
       { id: "crm", label: "CRM", sub: "Pipeline comercial e retornos do dia" },
       { id: "entrega", label: "Entrega", sub: "Checklist de entrega e modelos" },
+      { id: "metas", label: "Metas", sub: "Indicadores do mês e registro de conquistas" },
     ],
   },
   {
@@ -54,7 +56,7 @@ const ADMIN_GROUP = {
   ],
 } as const;
 
-type TabId = "home" | "tarefas" | "crm" | "entrega" | "krivo" | "clientes" | "caixa" | "instagram" | "diagnostico" | "catalogo" | "equipe";
+type TabId = "home" | "metas" | "tarefas" | "crm" | "entrega" | "krivo" | "clientes" | "caixa" | "instagram" | "diagnostico" | "catalogo" | "equipe";
 
 function TabIcon({ id }: { id: TabId }) {
   const props = {
@@ -77,6 +79,8 @@ function TabIcon({ id }: { id: TabId }) {
       return <svg {...props}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>;
     case "entrega":
       return <svg {...props}><path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1Z" /><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2" /><path d="m8.5 13.5 2.5 2.5 4.5-5" /></svg>;
+    case "metas":
+      return <svg {...props}><circle cx="12" cy="12" r="9" /><path d="M7.5 15.5a6 6 0 0 1 9 0" /><path d="m12 14 3-4" /><circle cx="12" cy="14" r="1" fill="currentColor" /></svg>;
     case "krivo":
       return <svg {...props}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /></svg>;
     case "clientes":
@@ -126,7 +130,7 @@ export default function App() {
   const groups = isAdmin ? [...BASE_GROUPS, ADMIN_GROUP] : [...BASE_GROUPS];
   const tabs = groups.flatMap((g) => [...g.items]);
   const [tab, setTab] = useState<TabId>("home");
-  const [visited, setVisited] = useState<Record<TabId, boolean>>({ home: true, tarefas: false, crm: false, entrega: false, krivo: false, clientes: false, caixa: false, instagram: false, diagnostico: false, catalogo: false, equipe: false });
+  const [visited, setVisited] = useState<Record<TabId, boolean>>({ home: true, metas: false, tarefas: false, crm: false, entrega: false, krivo: false, clientes: false, caixa: false, instagram: false, diagnostico: false, catalogo: false, equipe: false });
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const counts = useNavCounts();
   useTasksRealtime();
@@ -273,6 +277,7 @@ export default function App() {
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 pb-24 lg:px-6 lg:py-4 lg:pb-8">
           <div role="tabpanel" id="panel-home" aria-labelledby="tab-home" hidden={tab !== "home"}>{visited.home && <HomeTab go={select} />}</div>
           <div role="tabpanel" id="panel-tarefas" aria-labelledby="tab-tarefas" hidden={tab !== "tarefas"}>{visited.tarefas && <TasksTab />}</div>
+          <div role="tabpanel" id="panel-metas" aria-labelledby="tab-metas" hidden={tab !== "metas"}>{visited.metas && <MetasTab />}</div>
           <div role="tabpanel" id="panel-crm" aria-labelledby="tab-crm" hidden={tab !== "crm"}>{visited.crm && <CrmTab />}</div>
           <div role="tabpanel" id="panel-entrega" aria-labelledby="tab-entrega" hidden={tab !== "entrega"}>{visited.entrega && <DeliveryTab />}</div>
           <div role="tabpanel" id="panel-diagnostico" aria-labelledby="tab-diagnostico" hidden={tab !== "diagnostico"}>{visited.diagnostico && <DiagTab />}</div>

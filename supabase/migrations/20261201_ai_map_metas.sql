@@ -1,0 +1,3 @@
+-- KRIVO IA passa a conhecer a aba Metas (regra do CLAUDE.md).
+insert into public.ai_platform_map (kind, name, body, admin_only, position) values
+('tab','Metas','Metas e indicadores (OKRs) do mês: cada indicador tem frequência (diária, semanal ou mensal) e quantidade por período; a meta do mês é calculada (base de 20 dias úteis e 4 semanas). O Painel mostra um medidor de atingimento por indicador, agrupados (ex.: Criação de conteúdo), com o botão + para registrar uma conquista (data, quantidade, empresa ou contato, responsável e o que foi realizado) e "Ver registros". A visão Metas lista os indicadores; só administradores cadastram, editam e apagam indicadores.',false,45);

@@ -119,7 +119,7 @@ async function buildContext(user: Member): Promise<{ ctx: string; map: PlatformR
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const isAdmin = user.role === "admin";
 
-  const [tasksR, contactsR, membersR, usersR, propsR, goalsR, catalogR, intsR, delivR, delItemsR, finR, diagR, instaR, profR, mapR] = await Promise.all([
+  const [tasksR, contactsR, membersR, usersR, propsR, goalsR, catalogR, intsR, delivR, delItemsR, finR, diagR, instaR, profR, okrIndR, okrChkR, mapR] = await Promise.all([
     sb.from("ops_tasks").select("title,description,status,due_date,assignee_id,assignee_ids,tags,contact_id,completed_at").limit(1000),
     sb.from("crm_contacts").select("id,name,company,stage,value,niche,city,source,next_contact_at,owner_id,loss_reason,notes").limit(1000),
     sb.from("ga4_members").select("user_id"),
@@ -134,6 +134,8 @@ async function buildContext(user: Member): Promise<{ ctx: string; map: PlatformR
     sb.from("diag_reports").select("business_name,status,overall_score,created_at").order("created_at", { ascending: false }).limit(8),
     sb.from("insta_analyses").select("status,total_score,created_at,profile_id").order("created_at", { ascending: false }).limit(8),
     sb.from("insta_profiles").select("id,username"),
+    sb.from("okr_indicators").select("id,name,group_name,frequency,monthly_target").eq("active", true).order("group_name").order("position").limit(100),
+    sb.from("okr_checkins").select("indicator_id,quantity").gte("done_on", `${today.slice(0, 7)}-01`).limit(5000),
     sb.from("ai_platform_map").select("kind,name,body,admin_only").eq("active", true).order("position"),
   ]);
   if (tasksR.error || contactsR.error) throw new AppError(500, "db", "Erro ao ler os dados da plataforma.");
@@ -228,6 +230,20 @@ async function buildContext(user: Member): Promise<{ ctx: string; map: PlatformR
   L.push(diags.length ? `Diagnósticos: ${diags.map((d) => `${cut(d.business_name, 40)} (${d.status}${d.overall_score != null ? `, nota ${d.overall_score}` : ""}, ${dm(d.created_at)})`).join("; ")}` : "Nenhum diagnóstico gerado.");
   L.push(analyses.length ? `Análises IA: ${analyses.map((a) => `@${uname.get(a.profile_id) ?? "?"} (${a.status}${a.total_score != null ? `, nota ${a.total_score}` : ""}, ${dm(a.created_at)})`).join("; ")}` : "Nenhuma análise de Instagram feita.");
 
+  // Metas e indicadores (OKRs) do mês atual
+  const okrInds = (okrIndR.data ?? []) as any[];
+  const okrChk = (okrChkR.data ?? []) as any[];
+  L.push(`\n## METAS E INDICADORES DO MÊS (aba Metas)`);
+  if (okrInds.length) {
+    const rows = okrInds.map((i) => {
+      const done = okrChk.filter((c) => c.indicator_id === i.id).reduce((a, c) => a + Number(c.quantity || 0), 0);
+      return { i, done, pct: Math.round((done / Math.max(1, i.monthly_target)) * 100) };
+    });
+    const avg = Math.round(rows.reduce((a, r) => a + Math.min(100, r.pct), 0) / rows.length);
+    L.push(`Média de atingimento: ${avg}% | Metas atingidas: ${rows.filter((r) => r.done >= r.i.monthly_target).length} de ${rows.length}`);
+    for (const r of rows) L.push(`- ${cut(r.i.group_name, 40)} › ${cut(r.i.name, 60)} (${r.i.frequency}): ${r.done} de ${r.i.monthly_target} (${r.pct}%)`);
+  } else L.push("Nenhum indicador cadastrado.");
+
   // Caixa (só administradores)
   if (isAdmin) {
     const fin = (finR.data ?? []) as any[];
@@ -271,7 +287,7 @@ async function buildContext(user: Member): Promise<{ ctx: string; map: PlatformR
 const SYSTEM_BASE = `Você é a KRIVO IA, a assistente interna da plataforma KRIVO Analytics, da KRIVO Marketing, agência brasileira de marketing digital que dá estrutura digital aos negócios para serem vistos, reconhecidos e lembrados (Instagram, Google Meu Negócio, site com SEO e atendimento com IA). Quem conversa com você é a equipe e os sócios da agência.
 
 ## Seu papel
-1. Consultar: responder sobre tarefas, CRM, entregas, diagnósticos, caixa (admin), metas, cadastro do GA4 e catálogo usando os dados em <dados>.
+1. Consultar: responder sobre tarefas, CRM, entregas, diagnósticos, caixa (admin), metas, cadastro do GA4, metas e indicadores do mês e catálogo usando os dados em <dados>.
 2. Priorizar: apontar o que está atrasado, quem precisa de retorno e gargalos (muitas tarefas abertas numa pessoa, contatos parados).
 3. Apoiar vendas: sugerir qual produto combina com um lead (nicho, dor, observações), rascunhar mensagens de WhatsApp/e-mail de abordagem e follow-up, resumir propostas e montar pauta de reunião, sempre a partir dos dados do contato e do catálogo.
 4. Explicar: como usar cada aba da plataforma.

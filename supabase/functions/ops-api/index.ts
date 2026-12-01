@@ -899,6 +899,99 @@ async function financeAttachDelete(i: any) {
   return { ok: true };
 }
 
+// ---------- ações: metas e indicadores (OKRs) ----------
+// Qualquer membro registra conquistas; cadastrar/editar/apagar indicadores é só de administradores.
+// A meta do mês é calculada aqui (base fixa: 20 dias úteis e 4 semanas) e gravada no indicador.
+const OKR_FREQ = ["diaria", "semanal", "mensal"];
+const OKR_MULT: Record<string, number> = { diaria: 20, semanal: 4, mensal: 1 };
+const okrTarget = (freq: string, per: number) => per * OKR_MULT[freq];
+function cleanPer(v: unknown) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 1000) throw bad("A quantidade por período deve ser um número inteiro de 1 a 1000.");
+  return n;
+}
+function okrMonthRange(v: unknown) {
+  const m = typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
+  const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7));
+  const next = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`;
+  return { month: m, from: `${m}-01`, to: `${next}-01` }; // [from, to)
+}
+async function okrList(i: any) {
+  const r = okrMonthRange(i.month);
+  const [ind, chk] = await Promise.all([
+    sb.from("okr_indicators").select("*").eq("active", true).order("group_name").order("position").order("created_at").limit(200),
+    sb.from("okr_checkins").select("*").gte("done_on", r.from).lt("done_on", r.to).order("done_on", { ascending: false }).order("created_at", { ascending: false }).limit(5000),
+  ]);
+  if (ind.error || chk.error) throw dbErr("Erro ao ler as metas.");
+  return { month: r.month, indicators: ind.data ?? [], checkins: chk.data ?? [] };
+}
+async function okrIndicatorCreate(i: any, u: Member) {
+  const frequency = oneOf(i.frequency, OKR_FREQ, "Frequência");
+  const per = cleanPer(i.per_period);
+  const { data: last } = await sb.from("okr_indicators").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await sb.from("okr_indicators").insert({
+    name: str(i.name, "O nome", 2, 80),
+    group_name: optStr(i.group_name, "O grupo", 60) ?? "Geral",
+    frequency, per_period: per, monthly_target: okrTarget(frequency, per),
+    position: (last?.position ?? 0) + 1, created_by: u.id,
+  }).select().single();
+  if (error) throw dbErr("Erro ao salvar o indicador.");
+  return { indicator: data };
+}
+async function okrIndicatorUpdate(i: any) {
+  const id = uuid(i.id, "ID do indicador");
+  const { data: cur, error: e0 } = await sb.from("okr_indicators").select("frequency,per_period").eq("id", id).maybeSingle();
+  if (e0) throw dbErr("Erro ao ler o indicador.");
+  if (!cur) throw notFound("Indicador não encontrado.");
+  const p: Record<string, unknown> = {};
+  if (i.name !== undefined) p.name = str(i.name, "O nome", 2, 80);
+  if (i.group_name !== undefined) p.group_name = optStr(i.group_name, "O grupo", 60) ?? "Geral";
+  const frequency = i.frequency !== undefined ? oneOf(i.frequency, OKR_FREQ, "Frequência") : cur.frequency;
+  const per = i.per_period !== undefined ? cleanPer(i.per_period) : cur.per_period;
+  if (i.frequency !== undefined || i.per_period !== undefined) Object.assign(p, { frequency, per_period: per, monthly_target: okrTarget(frequency, per) });
+  const { data, error } = await sb.from("okr_indicators").update({ ...p, updated_at: new Date().toISOString() }).eq("id", id).select().maybeSingle();
+  if (error) throw dbErr("Erro ao atualizar o indicador.");
+  if (!data) throw notFound("Indicador não encontrado.");
+  return { indicator: data };
+}
+async function okrIndicatorDelete(i: any) {
+  const id = uuid(i.id, "ID do indicador");
+  const { error } = await sb.from("okr_indicators").delete().eq("id", id);
+  if (error) throw dbErr("Erro ao apagar o indicador.");
+  return { ok: true };
+}
+async function okrCheckinCreate(i: any, u: Member) {
+  const indicator_id = uuid(i.indicator_id, "ID do indicador");
+  const done_on = cleanDate(i.done_on, "A data");
+  if (!done_on) throw bad("Informe a data da conquista.");
+  const q = i.quantity === undefined || i.quantity === null || i.quantity === "" ? 1 : Number(i.quantity);
+  if (!Number.isInteger(q) || q < 1 || q > 1000) throw bad("A quantidade deve ser um número inteiro de 1 a 1000.");
+  const owner_id = i.owner_id ? uuid(i.owner_id, "Responsável") : u.id;
+  const [ind, mem] = await Promise.all([
+    sb.from("okr_indicators").select("id").eq("id", indicator_id).eq("active", true).maybeSingle(),
+    sb.from("ga4_members").select("user_id").eq("user_id", owner_id).maybeSingle(),
+  ]);
+  if (ind.error || mem.error) throw dbErr("Erro ao validar o registro.");
+  if (!ind.data) throw notFound("Indicador não encontrado.");
+  if (!mem.data) throw bad("O responsável precisa ser da equipe.");
+  const { data, error } = await sb.from("okr_checkins").insert({
+    indicator_id, done_on, quantity: q, owner_id, created_by: u.id,
+    company: optStr(i.company, "A empresa ou contato", 80), note: optStr(i.note, "A descrição", 500),
+  }).select().single();
+  if (error) throw dbErr("Erro ao registrar a conquista.");
+  return { checkin: data };
+}
+async function okrCheckinDelete(i: any, u: Member) {
+  const id = uuid(i.id, "ID do registro");
+  const { data: cur, error: e0 } = await sb.from("okr_checkins").select("created_by").eq("id", id).maybeSingle();
+  if (e0) throw dbErr("Erro ao ler o registro.");
+  if (!cur) throw notFound("Registro não encontrado.");
+  if (u.role !== "admin" && cur.created_by !== u.id) throw new AppError(403, "somente_autor", "Só quem fez o registro (ou um administrador) pode apagá-lo.");
+  const { error } = await sb.from("okr_checkins").delete().eq("id", id);
+  if (error) throw dbErr("Erro ao apagar o registro.");
+  return { ok: true };
+}
+
 // ---------- ações: entrega (checklist, modelos, mensagens e contrato) ----------
 // Escrita segue a regra das Tarefas: qualquer membro marca item, cria nota e gera contrato.
 // Modelo do checklist, arquivos, mensagens e exclusão de entrega: só administradores.
@@ -1433,6 +1526,11 @@ async function contractUrl(i: any) {
 }
 
 const WRITE = [
+  "okr_indicator_create",
+  "okr_indicator_update",
+  "okr_indicator_delete",
+  "okr_checkin_create",
+  "okr_checkin_delete",
   "contract_save",
   "contract_generate",
   "delivery_create",
@@ -1472,7 +1570,7 @@ const WRITE = [
 const READ = [
   "me", "team", "team_list", "tasks_list", "contacts_list", "contact_get", "bootstrap", "catalog_list", "products_list", "finance_list", "finance_attach_url",
   "contract_fields", "contract_history", "contract_url", "deliveries_list", "delivery_get", "delivery_templates_list",
-  "docs_list", "doc_url", "messages_list",
+  "docs_list", "doc_url", "messages_list", "okr_list",
 ];
 
 Deno.serve(async (req) => {
@@ -1518,6 +1616,12 @@ Deno.serve(async (req) => {
       case "catalog_create": needAdmin(user); return json(await catalogCreate(input, user), 201);
       case "catalog_update": needAdmin(user); return json(await catalogUpdate(input, user));
       case "catalog_delete": needAdmin(user); return json(await catalogDelete(input));
+      case "okr_list": return json(await okrList(input));
+      case "okr_indicator_create": needAdmin(user); return json(await okrIndicatorCreate(input, user), 201);
+      case "okr_indicator_update": needAdmin(user); return json(await okrIndicatorUpdate(input));
+      case "okr_indicator_delete": needAdmin(user); return json(await okrIndicatorDelete(input));
+      case "okr_checkin_create": return json(await okrCheckinCreate(input, user), 201);
+      case "okr_checkin_delete": return json(await okrCheckinDelete(input, user));
       case "finance_list": needAdmin(user); return json(await financeList());
       case "finance_create": needAdmin(user); return json(await financeCreate(input, user), 201);
       case "finance_update": needAdmin(user); return json(await financeUpdate(input, user));
