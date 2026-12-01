@@ -123,7 +123,36 @@ export default function ProgressView({ refreshKey }: { refreshKey: number }) {
           <span className="rounded-md bg-[var(--surface-2)] px-2 py-1 text-xs text-mute">{shown.length} metas · {year}</span>
         </div>
         {shown.length === 0 ? <EmptyState title={rows.length ? "Nenhuma meta nesse filtro" : "Nenhuma meta cadastrada ainda"} /> : (
-          <div className="card overflow-x-auto">
+          <>
+          {/* Celular: um cartão por meta, só com os meses que têm dados (a tabela larga fica para telas maiores) */}
+          <ul className="space-y-3 md:hidden">
+            {shown.map((r) => (
+              <li key={r.ind.id} className="card p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink">{r.ind.name}</p>
+                    <p className="text-xs text-mute">{r.ind.group_name}</p>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-line px-2.5 py-1 text-xs font-medium" style={{ color: TREND_STYLE[r.trend].color }}>
+                    {TREND_STYLE[r.trend].icon} {TRENDS.find((t) => t.id === r.trend)!.label}{r.ref.delta !== null ? ` · ${ppText(r.ref.delta)}` : ""}
+                  </span>
+                </div>
+                <ul className="mt-3 divide-y divide-[var(--line)] text-sm">
+                  {[...r.cells].reverse().filter((c) => c.has).map((c) => (
+                    <li key={c.ym} className={`flex items-center justify-between gap-3 py-2 ${c.ym === refYm ? "font-medium" : ""}`}>
+                      <span className="w-20 shrink-0 text-mute">{monthShort(c.ym)}/{String(year).slice(2)}{c.ym === nowYm ? " ·" : ""}</span>
+                      <span className="flex-1 tabular-nums text-ink">{c.pct}% <span className="text-xs text-mute">({c.done}/{r.ind.monthly_target})</span></span>
+                      <span className="text-xs tabular-nums" style={{ color: c.delta === null || c.delta === 0 ? "var(--mute)" : c.delta > 0 ? "var(--pos)" : "var(--neg)" }}>
+                        {c.delta === null ? "sem comparação" : c.delta === 0 ? "— 0 p.p." : `${c.delta > 0 ? "↗" : "↘"} ${ppText(c.delta)}`}
+                      </span>
+                    </li>
+                  ))}
+                  {r.cells.every((c) => !c.has) && <li className="py-2 text-mute">Sem dados neste ano</li>}
+                </ul>
+              </li>
+            ))}
+          </ul>
+          <div className="card hidden overflow-x-auto md:block">
             <table className="w-full min-w-[960px] border-collapse text-sm">
               <thead>
                 <tr>
@@ -166,6 +195,7 @@ export default function ProgressView({ refreshKey }: { refreshKey: number }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
         <p className="hint">A meta usada é a atual do indicador. Se ela for alterada, os meses anteriores são recalculados com a nova meta. {monthLong(refYm)}.</p>
       </section>

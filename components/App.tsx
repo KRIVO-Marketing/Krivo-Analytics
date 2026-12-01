@@ -161,20 +161,20 @@ export default function App() {
     <div className="min-h-dvh lg:flex">
       {/* Sidebar branca limpa no Desktop */}
       <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-line lg:bg-card">
-        <div className="flex h-16 items-center justify-between px-5">
+        <div className="flex h-16 shrink-0 items-center justify-between px-5">
           <Logo className="text-2xl text-ink" />
           <span className="rounded-lg bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-medium text-mute">
             Painel
           </span>
         </div>
 
-        <nav className="flex-1 space-y-5 px-3 py-3" aria-label="Navegação principal">
+        <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 py-3 [@media(max-height:860px)]:space-y-3 [@media(max-height:860px)]:py-2 [scrollbar-width:thin]" aria-label="Navegação principal">
           {groups.map((group) => (
             <div key={group.title}>
               <p className="mb-1.5 px-3 text-[11px] font-medium uppercase tracking-wider text-mute/80">
                 {group.title}
               </p>
-              <div className="space-y-1">
+              <div className="space-y-1 [@media(max-height:860px)]:space-y-0.5">
                 {group.items.map((t) => {
                   const active = tab === t.id;
                   const badge = badgeFor(t.id);
@@ -186,7 +186,7 @@ export default function App() {
                       onClick={() => select(t.id)}
                       onKeyDown={(e) => onKey(e, idx)}
                       aria-current={active ? "page" : undefined}
-                      className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+                      className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 [@media(max-height:860px)]:py-1.5 text-sm font-medium transition ${
                         active
                           ? "bg-[var(--accent)] text-white shadow-[0_6px_18px_rgba(63,81,255,0.28)]"
                           : "text-mute hover:bg-[var(--surface-2)] hover:text-ink"
@@ -217,15 +217,15 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="p-3">
-          <div className="rounded-2xl bg-[#111827] p-4 text-white">
-            <p className="text-xs font-medium text-white/70">KRIVO Workspace</p>
+        <div className="shrink-0 p-3">
+          <div className="rounded-2xl bg-[#111827] p-3 text-white">
+            <p className="text-xs font-medium text-white/70 [@media(max-height:760px)]:hidden">KRIVO Workspace</p>
             <p className="mt-0.5 truncate text-sm font-semibold" title={me.email}>{me.email}</p>
             <p className="text-[11px] text-white/60">{me.role === "admin" ? "Administrador" : "Membro da equipe"}</p>
             <button
               type="button"
               onClick={signOut}
-              className="mt-3 flex w-full items-center justify-center rounded-xl bg-[var(--accent)] px-3 py-2 text-xs font-medium text-white transition hover:bg-[var(--accent-2)]"
+              className="mt-2 flex w-full items-center justify-center rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[var(--accent-2)]"
             >
               Sair da conta
             </button>

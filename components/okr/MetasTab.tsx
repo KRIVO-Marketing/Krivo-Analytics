@@ -20,7 +20,7 @@ function Gauge({ pct }: { pct: number }) {
   const fill = Math.max(0, Math.min(100, pct));
   const done = pct >= 100;
   return (
-    <svg viewBox="0 0 140 84" className="mx-auto w-full max-w-[190px]" role="img" aria-label={`${pct}% da meta`}>
+    <svg viewBox="0 0 140 84" className="mx-auto w-full max-w-[160px] sm:max-w-[190px]" role="img" aria-label={`${pct}% da meta`}>
       <path d="M12 72 A58 58 0 0 1 128 72" fill="none" stroke="var(--line)" strokeWidth="13" strokeLinecap="round" pathLength="100" />
       {fill > 0 && (
         <path d="M12 72 A58 58 0 0 1 128 72" fill="none" stroke={done ? "var(--pos)" : "var(--accent)"} strokeWidth="13" strokeLinecap="round"
@@ -78,7 +78,7 @@ function CheckinForm({ indicators, initialId, onClose, onSaved }: {
             ))}
           </select>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
           <div>
             <label className="label" htmlFor="ck-date">Data</label>
             <input id="ck-date" type="date" className="field" value={v.done_on} onChange={set("done_on")} required />
@@ -139,7 +139,7 @@ function RecordsModal({ ind, checkins, onClose, onChanged }: {
                 {c.note && <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-mute">{c.note}</p>}
               </div>
               {(me.role === "admin" || c.created_by === me.id) && (
-                <button type="button" className="btn btn-danger shrink-0" disabled={busyId === c.id} onClick={() => remove(c)} aria-label="Apagar registro">Apagar</button>
+                <button type="button" className="btn btn-danger shrink-0 px-3" disabled={busyId === c.id} onClick={() => remove(c)} aria-label="Apagar registro">Apagar</button>
               )}
             </li>
           ))}
@@ -308,17 +308,17 @@ export default function MetasTab() {
       {error && <ErrorBox message={error} onRetry={() => load(month)} />}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className={`flex items-center gap-2 ${view === "progresso" ? "invisible" : ""}`} aria-hidden={view === "progresso"}>
-          <button type="button" className="btn px-3" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mês anterior">←</button>
-          <h2 className="min-w-44 text-center text-base font-semibold text-ink">{monthLong(month)}</h2>
-          <button type="button" className="btn px-3" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês">→</button>
+        <div className={`${view === "progresso" ? "hidden sm:flex sm:invisible" : "flex"} items-center justify-between gap-2 sm:justify-start`} aria-hidden={view === "progresso"}>
+          <button type="button" className="btn w-11 px-0 sm:w-auto sm:px-3" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mês anterior">←</button>
+          <h2 className="min-w-0 flex-1 text-center text-base font-semibold text-ink sm:min-w-44 sm:flex-none">{monthLong(month)}</h2>
+          <button type="button" className="btn w-11 px-0 sm:w-auto sm:px-3" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês">→</button>
           {month !== currentMonth() && <button type="button" className="btn" onClick={() => setMonth(currentMonth())}>Hoje</button>}
         </div>
-        <div className="flex gap-2">
-          <div role="tablist" aria-label="Visão" className="flex rounded-xl border border-line p-0.5">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div role="tablist" aria-label="Visão" className="grid grid-cols-3 rounded-xl border border-line p-0.5 sm:flex">
             {([["painel", "Painel"], ["progresso", "Progresso"], ["metas", "Metas"]] as const).map(([id, label]) => (
               <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)}
-                className={`min-h-9 rounded-lg px-4 text-sm ${view === id ? "bg-[var(--btn)] text-[var(--btn-ink)]" : "text-mute hover:bg-[var(--accent-soft)]"}`}>{label}</button>
+                className={`min-h-11 rounded-lg px-4 text-sm sm:min-h-9 ${view === id ? "bg-[var(--btn)] text-[var(--btn-ink)]" : "text-mute hover:bg-[var(--accent-soft)]"}`}>{label}</button>
             ))}
           </div>
           <button type="button" className="btn btn-primary" disabled={!ready || !inds.length} onClick={() => setCheckin({})}>+ Fazer check-in</button>
@@ -350,7 +350,7 @@ export default function MetasTab() {
                       <h3 className="text-lg font-semibold text-ink">{o.name}</h3>
                       {o.description && <p className="mt-0.5 text-sm text-mute">{o.description}</p>}
                     </div>
-                    <div className="text-right">
+                    <div className="sm:text-right">
                       <p className="text-2xl font-semibold tabular-nums text-ink">{st.list.length ? `${st.avg}%` : "—"}</p>
                       <p className="text-xs text-mute">{st.list.length ? `${st.hit} de ${st.list.length} resultados-chave atingidos` : "sem indicadores"}</p>
                     </div>
@@ -370,9 +370,9 @@ export default function MetasTab() {
                         <div key={i.id} className="card flex flex-col p-4">
                           <div className="flex items-start justify-between gap-2">
                             <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-xs text-mute">{freqLabel(i.frequency)}</span>
-                            <button type="button" className="btn h-9 w-9 shrink-0 !p-0 text-lg" onClick={() => setCheckin({ id: i.id })} aria-label={`Registrar conquista em ${i.name}`}>+</button>
+                            <button type="button" className="btn h-11 w-11 shrink-0 !p-0 text-xl sm:h-9 sm:w-9 sm:text-lg" onClick={() => setCheckin({ id: i.id })} aria-label={`Registrar conquista em ${i.name}`}>+</button>
                           </div>
-                          <h4 className="mt-2 min-h-[2.75rem] text-base font-semibold leading-snug text-ink">{i.name}</h4>
+                          <h4 className="mt-2 text-base sm:min-h-[2.75rem] font-semibold leading-snug text-ink">{i.name}</h4>
                           <Gauge pct={pct} />
                           <div className="mt-2 flex items-baseline justify-between">
                             <p className="text-xl font-semibold tabular-nums text-ink">{done}<span className="text-sm font-normal text-mute"> / {i.monthly_target}</span></p>
@@ -380,7 +380,7 @@ export default function MetasTab() {
                           </div>
                           <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs text-mute">
                             <span>{perLine(i)}</span>
-                            <button type="button" className="font-medium text-ink hover:underline" onClick={() => setRecords(i)}>Ver registros</button>
+                            <button type="button" className="-my-2 -mr-2 min-h-11 px-2 text-sm font-medium text-ink hover:underline sm:min-h-0 sm:text-xs" onClick={() => setRecords(i)}>Ver registros</button>
                           </div>
                         </div>
                       );

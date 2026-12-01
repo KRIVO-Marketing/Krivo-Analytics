@@ -139,6 +139,7 @@ strong, b { font-weight: 600; }
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
+  @media (max-width: 640px) { .field { font-size: 16px; } }
   .field::placeholder { color: var(--mute); opacity: .75; }
   .label { display: block; margin-bottom: .35rem; font-size: .8125rem; font-weight: 500; color: var(--mute); }
   .hint { margin-top: .25rem; font-size: .8125rem; color: var(--mute); }
