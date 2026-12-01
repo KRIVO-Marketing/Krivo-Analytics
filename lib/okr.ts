@@ -1,14 +1,15 @@
 // Tipos e cálculos de Metas e indicadores (OKRs). Regras de validação ficam na função ops-api; aqui só apresentação.
 export type OkrFreq = "diaria" | "semanal" | "mensal";
+export type OkrObjective = { id: string; name: string; description: string | null; position: number };
 export type OkrIndicator = {
-  id: string; name: string; group_name: string; frequency: OkrFreq; per_period: number;
+  id: string; name: string; group_name: string; objective_id: string | null; frequency: OkrFreq; per_period: number;
   monthly_target: number; position: number; active: boolean; created_at: string; updated_at: string;
 };
 export type OkrCheckin = {
   id: string; indicator_id: string; done_on: string; quantity: number; company: string | null;
   owner_id: string | null; note: string | null; created_by: string | null; created_at: string;
 };
-export type OkrMonth = { month: string; indicators: OkrIndicator[]; checkins: OkrCheckin[] };
+export type OkrMonth = { month: string; objectives: OkrObjective[]; indicators: OkrIndicator[]; checkins: OkrCheckin[] };
 
 export const FREQS: { id: OkrFreq; label: string; unit: string }[] = [
   { id: "diaria", label: "Diária", unit: "por dia útil" },
@@ -29,7 +30,7 @@ export const pctOf = (done: number, target: number) => (target > 0 ? Math.round(
 
 // ---------- Avaliação de Progresso (comparativo mês a mês) ----------
 export type OkrHistory = {
-  year: number; years: number[]; indicators: OkrIndicator[];
+  year: number; years: number[]; objectives: OkrObjective[]; indicators: OkrIndicator[];
   totals: { indicator_id: string; ym: string; total: number }[];
 };
 export type Trend = "evolucao" | "queda" | "estavel" | "sem";

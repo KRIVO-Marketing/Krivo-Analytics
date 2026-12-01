@@ -5,7 +5,7 @@ import { currentMonth, monthLong, shiftMonth } from "@/lib/finance";
 import { ddmm } from "@/lib/format";
 import {
   doneOf, FREQS, freqLabel, pctOf, perLine, targetOf,
-  type OkrCheckin, type OkrFreq, type OkrIndicator, type OkrMonth,
+  type OkrCheckin, type OkrFreq, type OkrIndicator, type OkrMonth, type OkrObjective,
 } from "@/lib/okr";
 import { nameOf, todayISO } from "@/lib/ops";
 import { useMe } from "../AuthGate";
@@ -149,10 +149,10 @@ function RecordsModal({ ind, checkins, onClose, onChanged }: {
   );
 }
 
-function IndicatorForm({ initial, groups, onClose, onSaved }: {
-  initial?: OkrIndicator; groups: string[]; onClose: () => void; onSaved: () => void;
+function IndicatorForm({ initial, objectives, defaultObjectiveId, onClose, onSaved }: {
+  initial?: OkrIndicator; objectives: OkrObjective[]; defaultObjectiveId?: string; onClose: () => void; onSaved: () => void;
 }) {
-  const [v, setV] = useState({ name: initial?.name ?? "", group_name: initial?.group_name ?? groups[0] ?? "", frequency: (initial?.frequency ?? "semanal") as OkrFreq, per_period: String(initial?.per_period ?? 1) });
+  const [v, setV] = useState({ name: initial?.name ?? "", objective_id: initial?.objective_id ?? defaultObjectiveId ?? objectives[0]?.id ?? "", frequency: (initial?.frequency ?? "semanal") as OkrFreq, per_period: String(initial?.per_period ?? 1) });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((s) => ({ ...s, [k]: e.target.value }));
@@ -175,9 +175,10 @@ function IndicatorForm({ initial, groups, onClose, onSaved }: {
           <input id="in-name" className="field" maxLength={80} value={v.name} onChange={set("name")} required placeholder="Ex.: Vídeo Instagram" />
         </div>
         <div>
-          <label className="label" htmlFor="in-group">Grupo</label>
-          <input id="in-group" className="field" list="okr-groups" maxLength={60} value={v.group_name} onChange={set("group_name")} placeholder="Ex.: Criação de conteúdo" />
-          <datalist id="okr-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+          <label className="label" htmlFor="in-obj">Objetivo</label>
+          <select id="in-obj" className="field" value={v.objective_id} onChange={set("objective_id")} required>
+            {objectives.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -192,6 +193,40 @@ function IndicatorForm({ initial, groups, onClose, onSaved }: {
           </div>
         </div>
         <p className="hint">{target ? `Meta do mês: ${target} (base de 20 dias úteis e 4 semanas).` : "Informe uma quantidade inteira."}</p>
+        <FormError message={err} />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancelar</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !v.objective_id}>{busy ? "Salvando…" : "Salvar"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ObjectiveForm({ initial, onClose, onSaved }: { initial?: OkrObjective; onClose: () => void; onSaved: () => void }) {
+  const [v, setV] = useState({ name: initial?.name ?? "", description: initial?.description ?? "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      await opsCall({ action: initial ? "okr_objective_update" : "okr_objective_create", ...(initial ? { id: initial.id } : {}), ...v });
+      onSaved();
+    } catch (e2) { setErr((e2 as Error).message); setBusy(false); }
+  };
+  return (
+    <Modal title={initial ? "Editar objetivo" : "Novo objetivo"} onClose={() => !busy && onClose()} z={60}>
+      <form onSubmit={submit} className="space-y-4">
+        <div>
+          <label className="label" htmlFor="ob-name">Objetivo</label>
+          <input id="ob-name" className="field" maxLength={60} value={v.name} onChange={(e) => setV((s) => ({ ...s, name: e.target.value }))} required placeholder="Ex.: O1 · Ter receita recorrente previsível" />
+        </div>
+        <div>
+          <label className="label" htmlFor="ob-desc">Descrição <span className="font-normal">(opcional)</span></label>
+          <textarea id="ob-desc" className="field" rows={3} maxLength={300} value={v.description} onChange={(e) => setV((s) => ({ ...s, description: e.target.value }))} />
+        </div>
         <FormError message={err} />
         <div className="flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancelar</button>
@@ -211,7 +246,9 @@ export default function MetasTab() {
   const [error, setError] = useState<string | null>(null);
   const [checkin, setCheckin] = useState<{ id?: string } | null>(null);
   const [records, setRecords] = useState<OkrIndicator | null>(null);
-  const [editing, setEditing] = useState<{ ind?: OkrIndicator } | null>(null);
+  const [editing, setEditing] = useState<{ ind?: OkrIndicator; objectiveId?: string } | null>(null);
+  const [editObj, setEditObj] = useState<{ obj?: OkrObjective } | null>(null);
+  const [delObj, setDelObj] = useState<OkrObjective | null>(null);
   const [delInd, setDelInd] = useState<OkrIndicator | null>(null);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0); // muda a cada gravação: recarrega o Progresso
@@ -239,7 +276,13 @@ export default function MetasTab() {
 
   const inds = ready ? data!.indicators : [];
   const checks = ready ? data!.checkins : [];
-  const groups = useMemo(() => [...new Set(inds.map((i) => i.group_name))], [inds]);
+  const objectives = ready ? data!.objectives : [];
+  // progresso de cada objetivo = média do atingimento (limitado a 100%) dos seus indicadores
+  const objStats = (o: OkrObjective) => {
+    const list = inds.filter((i) => i.objective_id === o.id);
+    const pcts = list.map((i) => Math.min(100, pctOf(doneOf(checks, i.id), i.monthly_target)));
+    return { list, avg: pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : 0, hit: list.filter((i) => doneOf(checks, i.id) >= i.monthly_target).length };
+  };
   const stats = useMemo(() => {
     const pcts = inds.map((i) => Math.min(100, pctOf(doneOf(checks, i.id), i.monthly_target)));
     const avg = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : 0;
@@ -251,6 +294,13 @@ export default function MetasTab() {
     if (!delInd) return;
     setBusy(true);
     try { await opsCall({ action: "okr_indicator_delete", id: delInd.id }); setDelInd(null); setVersion((n) => n + 1); await load(month); } catch (e) { setError((e as Error).message); setDelInd(null); } finally { setBusy(false); }
+  };
+
+  const reload = () => { setVersion((n) => n + 1); void load(month); };
+  const removeObj = async () => {
+    if (!delObj) return;
+    setBusy(true);
+    try { await opsCall({ action: "okr_objective_delete", id: delObj.id }); setDelObj(null); reload(); } catch (e) { setError((e as Error).message); setDelObj(null); } finally { setBusy(false); }
   };
 
   return (
@@ -287,64 +337,106 @@ export default function MetasTab() {
             <Stat label="Metas em andamento" value={`${stats.total - stats.hit} / ${stats.total}`} sub="Base: 20 dias úteis · 4 semanas" />
           </section>
 
-          {inds.length === 0 ? (
-            <EmptyState title="Nenhuma meta cadastrada ainda" hint={isAdmin ? "Abra a visão \"Metas\" e crie o primeiro indicador." : "Peça a um administrador para cadastrar os indicadores."} />
-          ) : groups.map((g) => (
-            <section key={g} aria-label={g} className="space-y-3">
-              <h3 className="text-base font-semibold text-ink">{g}</h3>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {inds.filter((i) => i.group_name === g).map((i) => {
-                  const done = doneOf(checks, i.id);
-                  const pct = pctOf(done, i.monthly_target);
-                  return (
-                    <div key={i.id} className="card flex flex-col p-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-xs text-mute">{freqLabel(i.frequency)}</span>
-                        <button type="button" className="btn h-9 w-9 shrink-0 !p-0 text-lg" onClick={() => setCheckin({ id: i.id })} aria-label={`Registrar conquista em ${i.name}`}>+</button>
-                      </div>
-                      <h4 className="mt-2 min-h-[2.75rem] text-base font-semibold leading-snug text-ink">{i.name}</h4>
-                      <Gauge pct={pct} />
-                      <div className="mt-2 flex items-baseline justify-between">
-                        <p className="text-xl font-semibold tabular-nums text-ink">{done}<span className="text-sm font-normal text-mute"> / {i.monthly_target}</span></p>
-                        <p className="text-xs text-mute">{done >= i.monthly_target ? "Meta atingida" : `Faltam ${i.monthly_target - done}`}</p>
-                      </div>
-                      <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs text-mute">
-                        <span>{perLine(i)}</span>
-                        <button type="button" className="font-medium text-ink hover:underline" onClick={() => setRecords(i)}>Ver registros</button>
-                      </div>
+          {objectives.length === 0 ? (
+            <EmptyState title="Nenhum objetivo cadastrado ainda" hint={isAdmin ? "Abra a visão \"Metas\" e crie o primeiro objetivo." : "Peça a um administrador para cadastrar os objetivos e indicadores."} />
+          ) : objectives.map((o) => {
+            const st = objStats(o);
+            return (
+              <section key={o.id} aria-label={o.name} className="space-y-3">
+                <div className="card p-4">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium uppercase tracking-wider text-mute">Objetivo</p>
+                      <h3 className="text-lg font-semibold text-ink">{o.name}</h3>
+                      {o.description && <p className="mt-0.5 text-sm text-mute">{o.description}</p>}
                     </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+                    <div className="text-right">
+                      <p className="text-2xl font-semibold tabular-nums text-ink">{st.list.length ? `${st.avg}%` : "—"}</p>
+                      <p className="text-xs text-mute">{st.list.length ? `${st.hit} de ${st.list.length} resultados-chave atingidos` : "sem indicadores"}</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--line)]" role="progressbar" aria-valuenow={st.avg} aria-valuemin={0} aria-valuemax={100} aria-label={`Progresso de ${o.name}`}>
+                    <div className="h-full rounded-full" style={{ width: `${st.avg}%`, background: st.avg >= 100 ? "var(--pos)" : "var(--accent)" }} />
+                  </div>
+                </div>
+                {st.list.length === 0 ? (
+                  <p className="px-1 text-sm text-mute">{isAdmin ? "Use a visão \"Metas\" para adicionar indicadores a este objetivo." : "Ainda sem indicadores."}</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {st.list.map((i) => {
+                      const done = doneOf(checks, i.id);
+                      const pct = pctOf(done, i.monthly_target);
+                      return (
+                        <div key={i.id} className="card flex flex-col p-4">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-xs text-mute">{freqLabel(i.frequency)}</span>
+                            <button type="button" className="btn h-9 w-9 shrink-0 !p-0 text-lg" onClick={() => setCheckin({ id: i.id })} aria-label={`Registrar conquista em ${i.name}`}>+</button>
+                          </div>
+                          <h4 className="mt-2 min-h-[2.75rem] text-base font-semibold leading-snug text-ink">{i.name}</h4>
+                          <Gauge pct={pct} />
+                          <div className="mt-2 flex items-baseline justify-between">
+                            <p className="text-xl font-semibold tabular-nums text-ink">{done}<span className="text-sm font-normal text-mute"> / {i.monthly_target}</span></p>
+                            <p className="text-xs text-mute">{done >= i.monthly_target ? "Meta atingida" : `Faltam ${i.monthly_target - done}`}</p>
+                          </div>
+                          <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs text-mute">
+                            <span>{perLine(i)}</span>
+                            <button type="button" className="font-medium text-ink hover:underline" onClick={() => setRecords(i)}>Ver registros</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </>
       )}
 
       {ready && view === "metas" && (
-        <section aria-label="Cadastro de metas" className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm text-mute">A meta do mês é calculada: diária × 20 dias úteis, semanal × 4 semanas, mensal × 1.</p>
-            {isAdmin && <button type="button" className="btn" onClick={() => setEditing({})}>+ Novo indicador</button>}
+        <section aria-label="Cadastro de objetivos e indicadores" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-mute">Cada objetivo reúne seus indicadores (resultados-chave). Meta do mês: diária × 20 dias úteis, semanal × 4 semanas, mensal × 1.</p>
+            {isAdmin && <button type="button" className="btn" onClick={() => setEditObj({})}>+ Novo objetivo</button>}
           </div>
-          {inds.length === 0 ? <EmptyState title="Nenhum indicador cadastrado" /> : (
-            <ul className="card divide-y divide-[var(--line)]">
-              {inds.map((i) => (
-                <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+          {objectives.length === 0 ? <EmptyState title="Nenhum objetivo cadastrado" hint={isAdmin ? "Crie o primeiro objetivo e depois adicione os indicadores dele." : undefined} /> : objectives.map((o) => {
+            const st = objStats(o);
+            return (
+              <div key={o.id} className="card overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-[var(--surface-2)] p-4">
                   <div className="min-w-0">
-                    <p className="font-medium text-ink">{i.name}</p>
-                    <p className="text-sm text-mute">{i.group_name} · {freqLabel(i.frequency)} · {perLine(i)} · meta do mês {i.monthly_target}</p>
+                    <p className="font-semibold text-ink">{o.name}</p>
+                    {o.description && <p className="text-sm text-mute">{o.description}</p>}
                   </div>
                   {isAdmin && (
-                    <div className="flex gap-2">
-                      <button type="button" className="btn" onClick={() => setEditing({ ind: i })}>Editar</button>
-                      <button type="button" className="btn btn-danger" onClick={() => setDelInd(i)}>Apagar</button>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="btn" onClick={() => setEditing({ objectiveId: o.id })}>+ Indicador</button>
+                      <button type="button" className="btn" onClick={() => setEditObj({ obj: o })}>Editar</button>
+                      <button type="button" className="btn btn-danger" onClick={() => setDelObj(o)}>Apagar</button>
                     </div>
                   )}
-                </li>
-              ))}
-            </ul>
-          )}
+                </div>
+                {st.list.length === 0 ? <p className="p-4 text-sm text-mute">Nenhum indicador neste objetivo.</p> : (
+                  <ul className="divide-y divide-[var(--line)]">
+                    {st.list.map((i) => (
+                      <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div className="min-w-0">
+                          <p className="font-medium text-ink">{i.name}</p>
+                          <p className="text-sm text-mute">{freqLabel(i.frequency)} · {perLine(i)} · meta do mês {i.monthly_target}</p>
+                        </div>
+                        {isAdmin && (
+                          <div className="flex gap-2">
+                            <button type="button" className="btn" onClick={() => setEditing({ ind: i })}>Editar</button>
+                            <button type="button" className="btn btn-danger" onClick={() => setDelInd(i)}>Apagar</button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
 
@@ -353,7 +445,17 @@ export default function MetasTab() {
           onSaved={(m) => { setCheckin(null); setVersion((n) => n + 1); if (m !== month) setMonth(m); else void load(month); }} />
       )}
       {records && <RecordsModal ind={records} checkins={checks} onClose={() => setRecords(null)} onChanged={() => { setVersion((n) => n + 1); void load(month); }} />}
-      {editing && <IndicatorForm initial={editing.ind} groups={groups} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setVersion((n) => n + 1); void load(month); }} />}
+      {editing && <IndicatorForm initial={editing.ind} objectives={objectives} defaultObjectiveId={editing.objectiveId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+      {editObj && <ObjectiveForm initial={editObj.obj} onClose={() => setEditObj(null)} onSaved={() => { setEditObj(null); reload(); }} />}
+      {delObj && (
+        <Modal title="Apagar objetivo" onClose={() => !busy && setDelObj(null)} z={60}>
+          <p>Apagar o objetivo <strong>{delObj.name}</strong>? Só é possível se ele não tiver mais indicadores.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" className="btn" onClick={() => setDelObj(null)} disabled={busy}>Cancelar</button>
+            <button type="button" className="btn btn-danger" onClick={removeObj} disabled={busy}>{busy ? "Apagando…" : "Apagar"}</button>
+          </div>
+        </Modal>
+      )}
       {delInd && (
         <Modal title="Apagar indicador" onClose={() => !busy && setDelInd(null)} z={60}>
           <p>Apagar <strong>{delInd.name}</strong> e todos os registros dele (em todos os meses)? Não dá para desfazer.</p>

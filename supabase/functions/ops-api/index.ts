@@ -919,10 +919,12 @@ function cleanOkrDate(v: unknown) {
   if (d < "2020-01-01" || d > max) throw bad("A data deve estar entre 2020 e o próximo ano.");
   return d;
 }
-function okrGroup(v: unknown) {
-  const g = optStr(v, "O grupo", 60);
-  if (g !== null && g.length < 2) throw bad("O grupo deve ter entre 2 e 60 caracteres.");
-  return g ?? "Geral";
+async function okrObjectiveOf(v: unknown) {
+  const id = uuid(v, "Objetivo");
+  const { data, error } = await sb.from("okr_objectives").select("id,name").eq("id", id).eq("active", true).maybeSingle();
+  if (error) throw dbErr("Erro ao ler o objetivo.");
+  if (!data) throw notFound("Objetivo não encontrado.");
+  return data as { id: string; name: string };
 }
 function okrMonthRange(v: unknown) {
   const m = typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
@@ -932,28 +934,31 @@ function okrMonthRange(v: unknown) {
 }
 async function okrList(i: any) {
   const r = okrMonthRange(i.month);
-  const [ind, chk] = await Promise.all([
-    sb.from("okr_indicators").select("*").eq("active", true).order("group_name").order("position").order("created_at").limit(200),
+  const [ind, obj, chk] = await Promise.all([
+    sb.from("okr_indicators").select("*").eq("active", true).order("position").order("created_at").limit(200),
+    sb.from("okr_objectives").select("*").eq("active", true).order("position").order("created_at").limit(100),
     sb.from("okr_checkins").select("*").gte("done_on", r.from).lt("done_on", r.to).order("done_on", { ascending: false }).order("created_at", { ascending: false }).limit(5000),
   ]);
-  if (ind.error || chk.error) throw dbErr("Erro ao ler as metas.");
-  return { month: r.month, indicators: ind.data ?? [], checkins: chk.data ?? [] };
+  if (ind.error || obj.error || chk.error) throw dbErr("Erro ao ler as metas.");
+  return { month: r.month, objectives: obj.data ?? [], indicators: ind.data ?? [], checkins: chk.data ?? [] };
 }
 // Totais por indicador e mês de um ano inteiro (soma no banco), para a Avaliação de Progresso.
 async function okrHistory(i: any) {
   const nowYear = Number(new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 4));
   const year = i.year === undefined || i.year === null || i.year === "" ? nowYear : Number(i.year);
   if (!Number.isInteger(year) || year < 2020 || year > nowYear + 1) throw bad("Ano inválido.");
-  const [ind, tot, yrs] = await Promise.all([
-    sb.from("okr_indicators").select("*").eq("active", true).order("group_name").order("position").order("created_at").limit(200),
+  const [ind, obj, tot, yrs] = await Promise.all([
+    sb.from("okr_indicators").select("*").eq("active", true).order("position").order("created_at").limit(200),
+    sb.from("okr_objectives").select("*").eq("active", true).order("position").order("created_at").limit(100),
     sb.rpc("okr_totals", { p_from: `${year}-01-01`, p_to: `${year + 1}-01-01` }),
     sb.from("okr_checkins").select("done_on").order("done_on", { ascending: true }).limit(1),
   ]);
-  if (ind.error || tot.error || yrs.error) throw dbErr("Erro ao ler o histórico das metas.");
+  if (ind.error || obj.error || tot.error || yrs.error) throw dbErr("Erro ao ler o histórico das metas.");
   const first = Number((yrs.data?.[0]?.done_on ?? "").slice(0, 4)) || nowYear;
   return {
     year,
     years: Array.from({ length: nowYear - Math.min(first, nowYear) + 1 }, (_, k) => Math.min(first, nowYear) + k).reverse(),
+    objectives: obj.data ?? [],
     indicators: ind.data ?? [],
     totals: ((tot.data ?? []) as any[]).map((r) => ({ indicator_id: r.indicator_id, ym: r.ym, total: Number(r.total) })),
   };
@@ -961,10 +966,11 @@ async function okrHistory(i: any) {
 async function okrIndicatorCreate(i: any, u: Member) {
   const frequency = oneOf(i.frequency, OKR_FREQ, "Frequência");
   const per = cleanPer(i.per_period);
+  const objective = await okrObjectiveOf(i.objective_id);
   const { data: last } = await sb.from("okr_indicators").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
   const { data, error } = await sb.from("okr_indicators").insert({
     name: str(i.name, "O nome", 2, 80),
-    group_name: okrGroup(i.group_name),
+    objective_id: objective.id, group_name: objective.name,
     frequency, per_period: per, monthly_target: okrTarget(frequency, per),
     position: (last?.position ?? 0) + 1, created_by: u.id,
   }).select().single();
@@ -978,7 +984,10 @@ async function okrIndicatorUpdate(i: any) {
   if (!cur) throw notFound("Indicador não encontrado.");
   const p: Record<string, unknown> = {};
   if (i.name !== undefined) p.name = str(i.name, "O nome", 2, 80);
-  if (i.group_name !== undefined) p.group_name = okrGroup(i.group_name);
+  if (i.objective_id !== undefined) {
+    const o = await okrObjectiveOf(i.objective_id);
+    Object.assign(p, { objective_id: o.id, group_name: o.name });
+  }
   const frequency = i.frequency !== undefined ? oneOf(i.frequency, OKR_FREQ, "Frequência") : cur.frequency;
   const per = i.per_period !== undefined ? cleanPer(i.per_period) : cur.per_period;
   if (i.frequency !== undefined || i.per_period !== undefined) Object.assign(p, { frequency, per_period: per, monthly_target: okrTarget(frequency, per) });
@@ -991,6 +1000,39 @@ async function okrIndicatorDelete(i: any) {
   const id = uuid(i.id, "ID do indicador");
   const { error } = await sb.from("okr_indicators").delete().eq("id", id);
   if (error) throw dbErr("Erro ao apagar o indicador.");
+  return { ok: true };
+}
+async function okrObjectiveCreate(i: any, u: Member) {
+  const name = str(i.name, "O nome do objetivo", 2, 60);
+  const { data: last } = await sb.from("okr_objectives").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await sb.from("okr_objectives").insert({
+    name, description: optStr(i.description, "A descrição", 300), position: (last?.position ?? 0) + 1, created_by: u.id,
+  }).select().single();
+  if (error) throw dbErr("Erro ao salvar o objetivo.");
+  return { objective: data };
+}
+async function okrObjectiveUpdate(i: any) {
+  const id = uuid(i.id, "ID do objetivo");
+  const p: Record<string, unknown> = {};
+  if (i.name !== undefined) p.name = str(i.name, "O nome do objetivo", 2, 60);
+  if (i.description !== undefined) p.description = optStr(i.description, "A descrição", 300);
+  const { data, error } = await sb.from("okr_objectives").update({ ...p, updated_at: new Date().toISOString() }).eq("id", id).select().maybeSingle();
+  if (error) throw dbErr("Erro ao atualizar o objetivo.");
+  if (!data) throw notFound("Objetivo não encontrado.");
+  // o nome do objetivo é repetido em cada indicador (exibição e IA): mantém igual
+  if (p.name !== undefined) {
+    const { error: e2 } = await sb.from("okr_indicators").update({ group_name: p.name }).eq("objective_id", id);
+    if (e2) throw dbErr("Objetivo salvo, mas não consegui atualizar o nome nos indicadores.");
+  }
+  return { objective: data };
+}
+async function okrObjectiveDelete(i: any) {
+  const id = uuid(i.id, "ID do objetivo");
+  const { count, error: e0 } = await sb.from("okr_indicators").select("id", { count: "exact", head: true }).eq("objective_id", id);
+  if (e0) throw dbErr("Erro ao ler o objetivo.");
+  if ((count ?? 0) > 0) throw bad("Esse objetivo ainda tem indicadores. Apague ou mova os indicadores antes.");
+  const { error } = await sb.from("okr_objectives").delete().eq("id", id);
+  if (error) throw dbErr("Erro ao apagar o objetivo.");
   return { ok: true };
 }
 async function okrCheckinCreate(i: any, u: Member) {
@@ -1558,6 +1600,9 @@ async function contractUrl(i: any) {
 }
 
 const WRITE = [
+  "okr_objective_create",
+  "okr_objective_update",
+  "okr_objective_delete",
   "okr_indicator_create",
   "okr_indicator_update",
   "okr_indicator_delete",
@@ -1650,6 +1695,9 @@ Deno.serve(async (req) => {
       case "catalog_delete": needAdmin(user); return json(await catalogDelete(input));
       case "okr_list": return json(await okrList(input));
       case "okr_history": return json(await okrHistory(input));
+      case "okr_objective_create": needAdmin(user); return json(await okrObjectiveCreate(input, user), 201);
+      case "okr_objective_update": needAdmin(user); return json(await okrObjectiveUpdate(input));
+      case "okr_objective_delete": needAdmin(user); return json(await okrObjectiveDelete(input));
       case "okr_indicator_create": needAdmin(user); return json(await okrIndicatorCreate(input, user), 201);
       case "okr_indicator_update": needAdmin(user); return json(await okrIndicatorUpdate(input));
       case "okr_indicator_delete": needAdmin(user); return json(await okrIndicatorDelete(input));
